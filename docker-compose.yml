@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: appsecret
+      POSTGRES_DB: testdb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d testdb -h localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "5432:5432"
+
+  app:
+    build: ./app
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: testdb
+      DB_USER: app
+      DB_PASSWORD: appsecret
+    expose:
+      - "3000"
+
+  waf:
+    image: owasp/modsecurity-crs:nginx
+    environment:
+      BACKEND: http://app:3000
+      PORT: 8080
+      PROXY_TIMEOUT: 15s
+      MODSEC_AUDIT_ENGINE: On
+      MODSEC_AUDIT_LOG: /var/log/modsecurity/audit.log
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      MODSEC_AUDIT_LOG_TYPE: Serial
+      MODSEC_AUDIT_STORAGE_DIR: /var/log/modsecurity/audit/
+      BLOCKING_PARANOIA: "3"     # เปิด PL3
+      ANOMALY_INBOUND: "5"
+      ANOMALY_OUTBOUND: "4"
+      CORS_HEADER_403_CONTENT_TYPE: "text/plain"
+      CORS_HEADER_403_ALLOW_ORIGIN: "*"
+    volumes:
+      - ./waf-logs:/var/log/modsecurity
+      - ./crs-addons/REQUEST-990-LOCAL-RULES.conf:/opt/owasp-crs/rules/REQUEST-990-LOCAL-RULES.conf:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      - app
